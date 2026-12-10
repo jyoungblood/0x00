@@ -2,6 +2,7 @@
 
 namespace Deployer;
 
+use Deployer\Exception\RunException;
 use RuntimeException;
 
 set('writable_mode', 'chmod');
@@ -108,9 +109,31 @@ task('release:health', function (): void {
     $url = rtrim(get('public_url'), '/');
     $revision = trim(run('cat {{current_path}}/REVISION'));
     foreach (['txt', 'php'] as $extension) {
-        $served = run('curl --fail --silent --show-error --max-time 20 '.quote($url.'/deploy-revision.'.$extension.'?release='.$revision));
-        if (trim($served) !== $revision) {
-            throw new RuntimeException('Public traffic or PHP-FPM is not serving the published release. Check domain routing and PHP caches.');
+        $endpoint = $url.'/deploy-revision.'.$extension;
+        for ($attempt = 1; $attempt <= 5; $attempt++) {
+            // A fresh URL prevents an earlier probe response from being reused by an intermediary.
+            $probeUrl = $endpoint.'?release='.$revision.'&probe='.bin2hex(random_bytes(8));
+            try {
+                $response = run('curl --silent --show-error --connect-timeout 5 --max-time 10 --header '.quote('Cache-Control: no-cache').' --write-out '.quote("\n%{http_code}").' '.quote($probeUrl));
+                $lines = explode("\n", $response);
+                $status = array_pop($lines);
+                $served = trim(implode("\n", $lines));
+                if ($status === '200' && $served === $revision) {
+                    break;
+                }
+                $actual = preg_match('/^[a-f0-9]{40}$/', $served)
+                    ? $served
+                    : ($served === '' ? 'empty response' : 'non-revision response ('.strlen($served).' bytes)');
+                $failure = 'HTTP '.$status.'; received '.$actual;
+            } catch (RunException $exception) {
+                $failure = 'request failed with exit code '.$exception->getExitCode();
+            }
+            $message = $endpoint.': expected '.$revision.'; '.$failure;
+            if ($attempt === 5) {
+                throw new RuntimeException('Release verification failed after 5 attempts. '.$message.'. Check domain routing and PHP caches. The release was already published; no automatic rollback was performed.');
+            }
+            warning('Release verification attempt '.$attempt.'/5: '.$message.'. Retrying in 2 seconds.');
+            sleep(2);
         }
     }
     run('curl --fail --silent --show-error --max-time 20 --output /dev/null '.quote($url.'/up?release='.$revision));

@@ -165,5 +165,140 @@ class DeploymentGateTests(unittest.TestCase):
                         self.assertFalse(any(".prepared" in c for c in report["calls"]))
 
 
+HEALTH_HARNESS = r'''<?php
+namespace Deployer\Exception {
+    class RunException extends \RuntimeException {
+        public function getExitCode(): int { return $this->getCode(); }
+    }
+}
+namespace Deployer {
+    $tasks = $calls = $warnings = $sleeps = $attempts = [];
+    $scenario = json_decode($argv[2], true, flags: JSON_THROW_ON_ERROR);
+    function set(...$args) {}
+    function desc(...$args) {}
+    function fail(...$args) {}
+    function task($name, $body) { $GLOBALS['tasks'][$name] = $body; }
+    function get($name) {
+        if ($name !== 'public_url') { throw new \LogicException('Unexpected setting: '.$name); }
+        return 'https://example.test';
+    }
+    function quote($value) { return escapeshellarg($value); }
+    function warning($message) { $GLOBALS['warnings'][] = $message; }
+    function sleep($seconds) { $GLOBALS['sleeps'][] = $seconds; }
+    function run($command) {
+        $GLOBALS['calls'][] = $command;
+        if ($command === 'cat {{current_path}}/REVISION') { return str_repeat('a', 40); }
+        if ($command === 'cat {{current_path}}/public/build/manifest.json') {
+            return '{"app":{"isEntry":true,"file":"assets/app.js","css":["assets/app.css"]}}';
+        }
+        if (preg_match('~/deploy-revision\.(txt|php)\?~', $command, $match)) {
+            $extension = $match[1];
+            $attempt = $GLOBALS['attempts'][$extension] ?? 0;
+            $GLOBALS['attempts'][$extension] = $attempt + 1;
+            $responses = $GLOBALS['scenario'][$extension] ?? [['body' => str_repeat('a', 40)]];
+            $response = $responses[min($attempt, count($responses) - 1)];
+            if (isset($response['exit'])) {
+                throw new \Deployer\Exception\RunException('Request failed', $response['exit']);
+            }
+            $status = $response['status'] ?? 200;
+            if (str_contains($command, '--fail') && $status >= 400) {
+                throw new \Deployer\Exception\RunException('HTTP failure', 22);
+            }
+            return ($response['body'] ?? '').(str_contains($command, '--write-out') ? "\n".$status : '');
+        }
+        if (preg_match('~/(up\?|build/assets/app\.(js|css))~', $command)) {
+            if (str_contains($command, $GLOBALS['scenario']['fail_path'] ?? 'NEVER_MATCH')) {
+                throw new \Deployer\Exception\RunException('Application health or asset failed', 22);
+            }
+            return '';
+        }
+        throw new \LogicException('Unexpected command: '.$command);
+    }
+    require $argv[1];
+    try {
+        $tasks['release:health']();
+        $passed = true;
+        $message = '';
+    } catch (\RuntimeException $exception) {
+        $passed = false;
+        $message = $exception->getMessage();
+    }
+    echo json_encode(compact('passed', 'message', 'calls', 'warnings', 'sleeps', 'attempts'));
+}
+'''
+
+
+class ReleaseHealthTests(unittest.TestCase):
+    def run_health(self, **scenario):
+        with tempfile.TemporaryDirectory(prefix="release-health-") as directory:
+            harness = Path(directory) / "health.php"
+            harness.write_text(HEALTH_HARNESS)
+            result = subprocess.run(
+                ["php", str(harness), str(WRAPPER.parent / "deploy/laravel.php"), json.dumps(scenario)],
+                capture_output=True, text=True, timeout=15,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return json.loads(result.stdout)
+
+    def test_matching_revisions_continue_to_health_and_assets_without_delay(self):
+        report = self.run_health()
+        self.assertTrue(report["passed"], report["message"])
+        self.assertEqual(report["attempts"], {"txt": 1, "php": 1})
+        self.assertEqual(report["sleeps"], [])
+        for path in ("/up?", "/build/assets/app.js", "/build/assets/app.css"):
+            self.assertTrue(any(path in call for call in report["calls"]), path)
+
+    def test_stale_static_and_php_revisions_retry_independently_then_pass(self):
+        responses = [{"body": "b" * 40}, {"body": REVISION}]
+        report = self.run_health(txt=responses, php=responses)
+        self.assertTrue(report["passed"], report["message"])
+        self.assertEqual(report["attempts"], {"txt": 2, "php": 2})
+        self.assertEqual(report["sleeps"], [2, 2])
+        self.assertEqual(len(report["warnings"]), 2)
+        probes = [call for call in report["calls"] if "/deploy-revision." in call]
+        self.assertEqual(len(set(probes)), 4, "Every probe must use a fresh cache key")
+
+    def test_persistent_mismatch_reports_endpoint_expected_actual_and_published_state(self):
+        for extension in ("txt", "php"):
+            with self.subTest(extension=extension):
+                report = self.run_health(**{extension: [{"body": "b" * 40}]})
+                self.assertFalse(report["passed"])
+                self.assertEqual(report["attempts"][extension], 5)
+                self.assertEqual(report["sleeps"], [2] * 4)
+                for detail in ("deploy-revision." + extension, REVISION, "b" * 40, "HTTP 200", "5 attempts", "no automatic rollback"):
+                    self.assertIn(detail, report["message"])
+                self.assertFalse(any("/up?" in call for call in report["calls"]))
+
+    def test_http_errors_and_transport_failures_can_recover(self):
+        report = self.run_health(php=[{"status": 503}, {"exit": 28}, {"body": REVISION}])
+        self.assertTrue(report["passed"], report["message"])
+        self.assertEqual(report["attempts"]["php"], 3)
+        self.assertEqual(report["sleeps"], [2, 2])
+
+    def test_non_revision_http_and_transport_failures_remain_failures(self):
+        scenarios = [
+            ({"status": 302, "body": REVISION}, "HTTP 302"),
+            ({"status": 503, "body": REVISION}, "HTTP 503"),
+            ({"body": "<html>" + "x" * 1000}, "non-revision response"),
+            ({"body": ""}, "empty response"),
+            ({"exit": 28}, "exit code 28"),
+        ]
+        for response, detail in scenarios:
+            with self.subTest(detail=detail):
+                report = self.run_health(php=[response])
+                self.assertFalse(report["passed"])
+                self.assertEqual(report["attempts"]["php"], 5)
+                self.assertIn(detail, report["message"])
+                self.assertLess(len(report["message"]), 600)
+                self.assertNotIn("<html>", report["message"])
+
+    def test_health_and_asset_failures_still_fail_after_revisions_match(self):
+        for path in ("/up?", "/build/assets/app.js", "/build/assets/app.css"):
+            with self.subTest(path=path):
+                report = self.run_health(fail_path=path)
+                self.assertFalse(report["passed"])
+                self.assertIn("Application health or asset failed", report["message"])
+
+
 if __name__ == "__main__":
     unittest.main(argv=[sys.argv[0]], verbosity=2)
