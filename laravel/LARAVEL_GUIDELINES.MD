@@ -16,6 +16,7 @@ Use the project's [Laravel Boost](https://laravel.com/ai/boost) MCP server, foll
 
 ## Additional Preferences
 
+- For new projects or user-ID changes, follow the [UUIDv7 user-ID setup default](LARAVEL_SETUP.MD#uuidv7-user-ids-default).
 - Use the project's pinned Pun configuration after PHP edits; review automatic fixes locally. Keep PHPStan/Larastan checks required. Follow [the required checks and security workflow](LARAVEL_SETUP.MD#pun-and-release-checks-required) for setup and releases.
 - Run the full local `composer predeploy` gate before releasing. Resolve check failures and dependency advisories before production access; scheduled GitHub automation is an optional later layer.
 

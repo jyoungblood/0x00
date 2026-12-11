@@ -14,6 +14,21 @@ Use the PHP, Composer, Node.js, and npm tools provided by your chosen environmen
 
 For each project, link or park it in Flock/Herd, enable local HTTPS, and configure its local database connection in `.env`. Follow the project's README for dependency installation, migrations, frontend assets, and checks.
 
+### UUIDv7 user IDs (default)
+
+Use UUIDv7 as the actual `users.id`, including user URLs and content relationships. Configure this **before the first migration** on new projects. Laravel 13's built-in [`HasUuids`](https://laravel.com/docs/13.x/eloquent#uuid-and-ulid-keys) generates UUIDv7 and handles string keys/non-incrementing IDs; no extra package, `.env` setting, or auth-provider change is required.
+
+1. **User model:** import `Illuminate\Database\Eloquent\Concerns\HasUuids` in `app/Models/User.php` and add `HasUuids` to its existing traits. Keep the primary-key column named `id`.
+2. **Users migration:** replace `$table->id()` with `$table->uuid('id')->primary()`.
+3. **Relationships:** use `$table->foreignUuid('user_id')->constrained('users')` for every user reference, including differently named columns such as `managed_by_id`. Preserve indexes and intended delete actions; put `nullable()` before `constrained()` when optional. Related records may keep their own chosen primary-key types.
+4. **Framework/package tables:** change `sessions.user_id` to `$table->uuid('user_id')->nullable()->index()`; keep `sessions.id` as its existing session string. If installed, change `passkeys.user_id` and other direct user references to `foreignUuid`. For polymorphic user references, use `uuidMorphs('notifiable')` in database notifications and `uuidMorphs('tokenable')` in Sanctum personal access tokens; use `nullableUuidMorphs` where nullable. Ensure every model sharing that polymorphic column has a compatible key type. Edit application/published migrations, never vendor files.
+5. **Routes and application types:** use `whereUuid()` instead of `whereNumber()` for user parameters and `uuid` instead of `integer` validation. Use `string`/`?string` for user IDs in PHP, Livewire properties, services, broadcast-channel callbacks and PHPDoc, plus `string` in TypeScript. Remove numeric casts. Normal route model binding, `exists` checks and Eloquent relationships still use `id`; retain authorization checks.
+6. **Factories, imports and tests:** let Eloquent generate IDs; raw query-builder inserts must supply `(string) Str::uuid7()` (`Illuminate\Support\Str`). Replace numeric user fixtures. Verify new IDs with `Str::isUuid($user->id, 7)` and test login/remember-me, password reset, email confirmation, admin editing and ownership restrictions; include installed token/passkey/notification flows.
+
+**Existing databases:** add a new migration, back up and rehearse on a copy. Map each old ID to one UUIDv7 and update every reference, including import mappings and ID-derived keys. Preserve credentials and existing passkey user handles; handle queued payloads and revoke sessions containing old IDs. Verify row counts, relationships and unchanged content, then coordinate the schema/code switch in maintenance mode. Do not rewrite already-deployed migrations or reset populated databases.
+
+**Full SQL replacement:** when intentionally importing a complete converted snapshot, drop all included application tables before recreating any, with foreign-key checks disabled for that import connection, then restore checks. A per-table drop/create dump can collide with old numeric foreign-key types even with checks disabled. Back up first, keep the database itself and server `.env`/APP_KEY, test the import, and reopen only with matching code.
+
 ### Pun and release checks (required)
 
 Install the tested version as a development dependency so every developer uses the same executable:
