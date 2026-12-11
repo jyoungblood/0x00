@@ -66,9 +66,6 @@ Treat an unavailable audit service as a failed check, not a clean report. Review
 
 The [basic deployment script](deploy.sh) and [Deployer wrapper](deployer/deploy.sh) call `composer predeploy` locally before pushing or contacting production. Prepared-release activation reruns the gate and verifies that the prepared commit matches the locally checked commit. Tests must use isolated test databases and fake external services.
 
-### GitHub automation (optional, later)
-
-The optional “all-out best” setup adds GitHub-hosted CI, required PR checks, scheduled audits, Dependabot update PRs and deployment after successful checks. Selective auto-merging can follow once test coverage is dependable. Start with STT when this work is requested; the normal setup above has no scheduled scanner or automatic updater.
 
 ### Laravel Brain (optional)
 
