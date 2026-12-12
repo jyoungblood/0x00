@@ -75,7 +75,18 @@ function run($command) {
     $GLOBALS['calls'][] = $command;
     return str_starts_with($command, 'cat ') ? $GLOBALS['argv'][3] : '';
 }
+function test($command) {
+    if ($command !== '[ -f {{current_path}}/.deployment-maintenance ]') {
+        throw new \LogicException('Unexpected check: '.$command);
+    }
+    return $GLOBALS['argv'][3] === 'marked';
+}
 require $argv[1];
+if ($argv[2] === 'maintenance') {
+    $tasks['release:reopen']();
+    echo json_encode(['calls' => $calls, 'steps' => array_filter($tasks, 'is_array')]);
+    exit;
+}
 try {
     $tasks['release:require_prepared']();
     echo json_encode(['passed' => true, 'calls' => $calls]);
@@ -144,6 +155,32 @@ class DeploymentGateTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("clean checkout", result.stderr)
         self.assertNotIn(["composer", "predeploy"], commands)
+
+    def test_only_marked_releases_reopen_after_switch_before_health_checks(self):
+        recipe = WRAPPER.parent / "deploy/laravel.php"
+        with tempfile.TemporaryDirectory(prefix="maintenance-gate-") as directory:
+            harness = Path(directory) / "maintenance.php"
+            harness.write_text(PREPARED_HARNESS)
+            for marker in ("absent", "marked"):
+                with self.subTest(marker=marker):
+                    result = subprocess.run(
+                        ["php", str(harness), str(recipe), "maintenance", marker],
+                        capture_output=True, text=True, timeout=15,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    report = json.loads(result.stdout)
+                    steps = report["steps"]
+                    for task in ("release:build", "release:prepare"):
+                        self.assertNotIn("release:migrate", steps[task])
+                        self.assertNotIn("release:reopen", steps[task])
+                    for task in ("deploy", "release:activate"):
+                        order = ["release:migrate", "deploy:symlink", "release:reopen", "release:health"]
+                        self.assertEqual([step for step in steps[task] if step in order], order)
+                    if marker == "absent":
+                        self.assertEqual(report["calls"], [])
+                    else:
+                        command, = report["calls"]
+                        self.assertLess(command.index("sha256sum --check"), command.index("artisan up"))
 
     def test_prepared_release_must_match_checked_revision(self):
         php = shutil.which("php")

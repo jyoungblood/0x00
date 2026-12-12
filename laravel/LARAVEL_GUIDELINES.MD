@@ -14,6 +14,12 @@ For project setup, optional tooling, or Cloudflare proxy configuration, read [La
 
 Use the project's [Laravel Boost](https://laravel.com/ai/boost) MCP server, follow its generated guidelines, and activate relevant installed skills. Use its documentation search and inspection tools when framework knowledge or application context is needed. Project-specific rules take precedence.
 
+## Deployment and migrations
+
+Prefer additive changes that let the old and new releases run together. If the live code would break during a migration, declare `public bool $requiresMaintenance = true;` on that migration class. Examples include replacing an ID type or removing a column still in use. Omit the flag for compatible changes.
+
+This is a project convention. The Deployer recipe checks pending migrations before the batch and handles maintenance, backup and reopening. Keep a production guard in disruptive migrations so a direct `artisan migrate` cannot bypass maintenance. See [maintenance for incompatible migrations](zero-downtime-deployment.md#maintenance-for-incompatible-migrations).
+
 ## Additional Preferences
 
 - For new projects or user-ID changes, follow the [UUIDv7 user-ID setup default](LARAVEL_SETUP.MD#uuidv7-user-ids-default).

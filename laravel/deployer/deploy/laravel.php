@@ -85,6 +85,13 @@ task('release:mark_prepared', function (): void {
     run('cp {{release_path}}/REVISION {{release_path}}/.prepared');
 });
 
+// Only the release that enabled maintenance may reopen the site, after the atomic switch.
+task('release:reopen', function (): void {
+    if (test('[ -f {{current_path}}/.deployment-maintenance ]')) {
+        run('cd {{current_path}} && sha256sum --check --status .deployment-maintenance && {{bin/php}} artisan up --no-interaction && test ! -e storage/framework/down && rm .deployment-maintenance');
+    }
+});
+
 task('release:require_prepared', function (): void {
     $revision = (string) input()->getOption('revision');
     if (! preg_match('/^[a-f0-9]{40}$/', $revision)
@@ -159,11 +166,11 @@ task('release:prepare', ['release:build', 'deploy:unlock']);
 desc('Publish the prepared release and switch the initial web root');
 task('release:activate', [
     'deploy:lock', 'release:require_prepared', 'release:check', 'release:migrate', 'deploy:symlink',
-    'release:webroot', 'release:health', 'release:workers', 'deploy:unlock', 'deploy:success',
+    'release:webroot', 'release:reopen', 'release:health', 'release:workers', 'deploy:unlock', 'deploy:success',
 ]);
 
 task('deploy', [
-    'release:build', 'release:migrate', 'deploy:symlink', 'release:health',
+    'release:build', 'release:migrate', 'deploy:symlink', 'release:reopen', 'release:health',
     'release:workers', 'deploy:unlock', 'deploy:success',
 ]);
 

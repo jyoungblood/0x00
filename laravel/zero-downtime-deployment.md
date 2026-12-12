@@ -11,7 +11,7 @@ This guide targets Laravel sites on Linux VPS accounts with Apache/PHP-FPM, MySQ
 The examples use AlmaLinux, WHM/cPanel and EasyApache PHP paths. Adapt the paths and versions to the server.
 Before relying on zero-downtime deployment, check public health, assets and PHP revision responses during a release switch.
 For apps with background tasks, also check worker restarts and scheduler execution.
-The first conversion from an old web directory can briefly interrupt requests. Later deployments switch only `current`.
+The first conversion from an old web directory can briefly interrupt requests. Later releases switch `current` atomically. A migration that breaks compatibility with live code can still require [brief maintenance](#maintenance-for-incompatible-migrations).
 
 ## Copy the recipe
 
@@ -385,13 +385,36 @@ Each runner needs SSH access, the expected host key and its private migration cr
 Noninteractive runs require a clean, committed checkout. The wrapper rejects source changes during the build.
 Do not deploy concurrently from separate runners. The recipe also enforces a remote lock.
 
-No `artisan down/up`, root command or FPM restart is part of the tested routine deployment.
+Routine releases stay online and require no root command or FPM restart.
 Each release retains its own manifest and compiled views. Old hashed assets stay available in shared storage.
 The recipe currently retains all releases and hashed assets. Monitor disk usage and define cleanup before storage becomes scarce.
 
 Zero-downtime code publication still needs compatible database changes, queued jobs and shared cache/session formats.
 Use additive schema changes first. Remove old columns only after old code and jobs no longer use them.
 Code rollback does not restore the database.
+
+## Maintenance for incompatible migrations
+
+Keep running `./deploy.sh`. When a migration would break the currently running code, declare the flag **on the migration class** before committing it. For example, replacing an ID type or dropping a column still in use can require maintenance.
+
+```php
+return new class extends Migration
+{
+    public bool $requiresMaintenance = true;
+
+    // Existing up() and down() methods
+};
+```
+
+Omit the flag for compatible changes. This is a convention of this Deployer recipe. Laravel's standalone `artisan migrate` does not handle it. Keep a guard at the start of a disruptive migration that refuses to change populated production tables outside maintenance mode.
+
+- On an existing installation, the helper compares migration files in Laravel's registered paths and `database/migrations` with the migration history. If any pending migration is flagged, the whole batch runs in one maintenance window. Applied flags, ordinary releases and fresh installations with no migration history do not trigger a window.
+- Both normal deployment and `--activate` use this check. `--prepare` never migrates or pauses requests. The recipe enables maintenance, takes and checks a private SQL dump, runs the migrations, switches `current`, verifies ownership of the maintenance file and reopens before HTTP checks.
+- Use shared Laravel storage with the `file` maintenance driver. The deployment account needs `sha256sum`, PHP `proc_open`, `/usr/bin/mysqldump` and space for the dump. The helper creates `app/backups` if needed and writes mode-0600 files outside the web root. Adapt the binary path or database settings for other hosts. A dump covers only the configured application database. Test restores separately and manage retention.
+- A backup failure aborts before schema changes and reopens the old release. An existing operator maintenance window stays under operator control. If migration or publication fails after schema work starts, check the active release and migration status before reopening. Finish the matching release or restore the matching database and code together. Never use a code-only rollback for incompatible schema changes.
+- Plan separately for long-running requests, workers, other writers and database replacements. The flag does not drain those processes. A database import whose migration history already includes the change will not trigger maintenance.
+
+For an existing site, update `deploy/DeploymentMaintenance.php`, `deploy/migrate.php` and `deploy/laravel.php` together. Preserve site-specific checks, credentials, branch and host settings. The [basic deployment](basic-deployment.md) already pauses every release and uses its own backup procedure.
 
 [Basic deployment](basic-deployment.md) · [Queue worker setup](queue-worker-setup.md)
 
