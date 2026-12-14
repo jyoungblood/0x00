@@ -83,7 +83,7 @@ Grant privileges only on the application's database:
 | User | Privileges |
 | --- | --- |
 | `example_web` | SELECT, INSERT, UPDATE, DELETE |
-| `example_deploy` | The four above, plus CREATE, ALTER, DROP, INDEX, REFERENCES |
+| `example_deploy` | SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, INDEX, REFERENCES |
 
 Put `example_web` and its password in the production application environment.
 Create a private local file for migration credentials:
