@@ -15,7 +15,10 @@ The first conversion from an old web directory can briefly interrupt requests. L
 
 ## Copy the recipe
 
-Copy the contents of [deployer/](deployer/) into the Laravel project.
+**Copy the canonical [deployer/](deployer/) recipe verbatim into the Laravel project. Only modify site-specific configuration. Obtain explicit user approval before deviating from the recipe.**
+
+Use this directory as the source of truth, even when another project is available as a reference. Set host, paths, PHP, URL, database and service options in `deploy.php`. For another release branch, change the branch in `deploy.php` and the branch check, message and push target in `deploy.sh`. Keep the interactive commit, exact-revision push, local credential reader, Deployer tasks and checks intact. If the host or project tooling conflicts with the recipe, explain the conflict and ask before replacing or editing shared behavior.
+
 Merge [public.htaccess.example](deployer/public.htaccess.example) with the application's `public/.htaccess`.
 The added rules enforce HTTPS and block HTTP access to PHP INI files.
 
@@ -55,6 +58,29 @@ Add these entries to `.gitignore`:
 Check `git ls-files public/build` too: adding an ignore rule does not untrack existing files.
 If it lists generated assets, run `git rm --cached -r public/build` and commit that change; local files stay in place.
 The deploy wrapper uploads the fresh build separately from the source archive.
+
+## Required verification for agents
+
+Before the first deployment or any recipe upgrade, run these checks from the 0x00 repository. Set `app` to the absolute project path and `branch` to the release branch.
+
+```bash
+app=/absolute/path/to/project
+branch=main
+recipe=laravel/deployer
+diff -ru "$recipe/deploy" "$app/deploy"
+cmp "$recipe/test_predeploy.py" "$app/test_predeploy.py"
+cmp "$recipe/public.htaccess.example" "$app/public.htaccess.example"
+diff -u "$recipe/deploy.sh" "$app/deploy.sh"
+diff -u "$recipe/deploy.php" "$app/deploy.php"
+diff -u "$recipe/public.htaccess.example" "$app/public/.htaccess"
+python3 "$recipe/test_predeploy.py" "$app/deploy.sh" "$branch"
+(cd "$app" && composer show deployer/deployer && php vendor/bin/dep tree deploy)
+```
+
+- Require identical shared files. Review each diff by hand. Only the listed branch substitutions, site settings and merged application rewrite rules should differ. Confirm the pinned Deployer version, executable wrapper, HTTPS enforcement and PHP INI protections. Resolve unexpected differences before deployment.
+- Verify Git ignores `.env.deploy`, `.env.production` and `public/build`. Check that none are tracked or in the release archive. Run `php deploy/read-credentials.php` locally from the application directory. Never print credential values.
+- Run the full release gate before production access. For an existing live site, record the current release and check for pending migrations. Verify that preparation leaves the live release unchanged and that activation uses the checked commit. Monitor public requests during the switch.
+- Before reporting completion, verify the remote branch, `current/REVISION`, and both public revision markers match the checked commit. Verify health, entry assets, shared paths, restricted web database user and absence of migration credential files on the server. Report comparisons, test results, approved exceptions and any checks that could not run.
 
 ## Prepare the hosting account
 
