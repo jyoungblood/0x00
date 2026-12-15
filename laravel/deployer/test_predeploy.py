@@ -66,6 +66,11 @@ function set(...$args) {}
 function desc(...$args) {}
 function fail(...$args) {}
 function task($name, $body) { $GLOBALS['tasks'][$name] = $body; }
+function get($name, $default = null) {
+    if ($name !== 'restart_litespeed_php') { throw new \LogicException($name); }
+    return $GLOBALS['argv'][3] === 'default' ? $default : $GLOBALS['argv'][3] === 'enabled';
+}
+function info($message) {}
 function input() {
     return new class {
         function getOption($name) { return $GLOBALS['argv'][2]; }
@@ -76,12 +81,20 @@ function run($command) {
     return str_starts_with($command, 'cat ') ? $GLOBALS['argv'][3] : '';
 }
 function test($command) {
+    if ($command === '[ -x /usr/local/lsws/bin/lshttpd ]') {
+        return $GLOBALS['argv'][4] === 'installed';
+    }
     if ($command !== '[ -f {{current_path}}/.deployment-maintenance ]') {
         throw new \LogicException('Unexpected check: '.$command);
     }
     return $GLOBALS['argv'][3] === 'marked';
 }
 require $argv[1];
+if ($argv[2] === 'litespeed') {
+    $tasks['release:litespeed']();
+    echo json_encode($calls);
+    exit;
+}
 if ($argv[2] === 'maintenance') {
     $tasks['release:reopen']();
     echo json_encode(['calls' => $calls, 'steps' => array_filter($tasks, 'is_array')]);
@@ -156,6 +169,26 @@ class DeploymentGateTests(unittest.TestCase):
         self.assertIn("clean checkout", result.stderr)
         self.assertNotIn(["composer", "predeploy"], commands)
 
+    def test_litespeed_refresh_requires_opt_in_and_installed_server(self):
+        recipe = WRAPPER.parent / "deploy/laravel.php"
+        with tempfile.TemporaryDirectory(prefix="litespeed-gate-") as directory:
+            harness = Path(directory) / "litespeed.php"
+            harness.write_text(PREPARED_HARNESS)
+            for setting, server in (("default", "installed"), ("disabled", "installed"),
+                                    ("enabled", "absent"), ("enabled", "installed")):
+                with self.subTest(setting=setting, server=server):
+                    result = subprocess.run(
+                        ["php", str(harness), str(recipe), "litespeed", setting, server],
+                        capture_output=True, text=True, timeout=15,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    calls = json.loads(result.stdout)
+                    if setting == "enabled" and server == "installed":
+                        command, = calls
+                        self.assertIn('touch "$HOME/.lsphp_restart.txt"', command)
+                    else:
+                        self.assertEqual(calls, [])
+
     def test_only_marked_releases_reopen_after_switch_before_health_checks(self):
         recipe = WRAPPER.parent / "deploy/laravel.php"
         with tempfile.TemporaryDirectory(prefix="maintenance-gate-") as directory:
@@ -173,8 +206,9 @@ class DeploymentGateTests(unittest.TestCase):
                     for task in ("release:build", "release:prepare"):
                         self.assertNotIn("release:migrate", steps[task])
                         self.assertNotIn("release:reopen", steps[task])
+                        self.assertNotIn("release:litespeed", steps[task])
                     for task in ("deploy", "release:activate"):
-                        order = ["release:migrate", "deploy:symlink", "release:reopen", "release:health"]
+                        order = ["release:migrate", "deploy:symlink", "release:litespeed", "release:reopen", "release:health"]
                         self.assertEqual([step for step in steps[task] if step in order], order)
                     if marker == "absent":
                         self.assertEqual(report["calls"], [])

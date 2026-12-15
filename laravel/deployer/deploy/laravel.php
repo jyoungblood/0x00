@@ -106,6 +106,16 @@ task('release:webroot', function (): void {
     run('bash {{release_path}}/deploy/switch-webroot.sh '.quote(get('public_root')).' '.quote(get('current_path').'/public'));
 });
 
+task('release:litespeed', function (): void {
+    if (! get('restart_litespeed_php', false) || ! test('[ -x /usr/local/lsws/bin/lshttpd ]')) {
+        return;
+    }
+
+    // LiteSpeed recycles this account's detached PHP workers on the next request.
+    run('test ! -L "$HOME/.lsphp_restart.txt" && touch "$HOME/.lsphp_restart.txt"');
+    info('Requested a LiteSpeed PHP restart for the deployment account.');
+});
+
 task('release:workers', function (): void {
     if (get('queue_worker', false)) {
         run('cd {{current_path}} && {{bin/php}} artisan queue:restart --no-interaction');
@@ -166,11 +176,11 @@ task('release:prepare', ['release:build', 'deploy:unlock']);
 desc('Publish the prepared release and switch the initial web root');
 task('release:activate', [
     'deploy:lock', 'release:require_prepared', 'release:check', 'release:migrate', 'deploy:symlink',
-    'release:webroot', 'release:reopen', 'release:health', 'release:workers', 'deploy:unlock', 'deploy:success',
+    'release:webroot', 'release:litespeed', 'release:reopen', 'release:health', 'release:workers', 'deploy:unlock', 'deploy:success',
 ]);
 
 task('deploy', [
-    'release:build', 'release:migrate', 'deploy:symlink', 'release:reopen', 'release:health',
+    'release:build', 'release:migrate', 'deploy:symlink', 'release:litespeed', 'release:reopen', 'release:health',
     'release:workers', 'deploy:unlock', 'deploy:success',
 ]);
 
