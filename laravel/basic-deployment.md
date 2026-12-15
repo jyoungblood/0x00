@@ -9,7 +9,6 @@ Run server commands as the cPanel account, except the admin steps.
 ## One-time setup
 
 - [ ] @WHM/cPanel — create the account, DNS, and HTTPS certificate.
-- [ ] Create the database and both users using [Database names and users](#database-names-and-users).
 - [ ] Enable SSH access and keys. Give the server account access to pull the Git repository.
 - [ ] Select the app's required PHP version in MultiPHP Manager. Our deployment used PHP 8.3.
   - Check `php -v` over SSH. CLI and PHP-FPM must have compatible versions and extensions.
@@ -25,19 +24,24 @@ Run server commands as the cPanel account, except the admin steps.
   - Select the app's PHP version, then install `imagick`. [cPanel instructions](https://support.cpanel.net/hc/en-us/articles/360050028094-How-to-install-PHP-extensions-using-PECL-using-WHM)
   - Check `php --ri imagick`. Enable it for both CLI and PHP-FPM, with WebP support for photo processing.
   - The earlier deployment did not finish ImageMagick policy hardening. Have the admin review allowed formats and resource limits.
-- [ ] Create the production `.env` in `~/public_html`.
+- [ ] [Provision the database and both users](#database-names-and-users) from the local app root.
+- [ ] Finish the generated local `.env.production` before uploading it.
   - Set `APP_ENV=production`, `APP_DEBUG=false`, `APP_URL=https://example.com`, and `SESSION_SECURE_COOKIE=true`.
-  - Add production database, email, and storage credentials. If the app uses R2, add its R2 configuration.
+  - Check the generated MySQL settings and add production email and storage credentials. If the app uses R2, add its R2 configuration.
   - Keep `.env` out of Git. Use `QUEUE_CONNECTION=sync` until queued jobs have a managed worker.
-- [ ] Install PHP dependencies, then generate `APP_KEY` **only if it is empty**:
+- [ ] For a **new** app with an empty `APP_KEY`, run these commands locally. Keep the same key for every later deployment. The upload refuses to overwrite an existing server `.env`.
+
+```bash
+php artisan key:generate --env=production --force
+ssh -p 2200 example@0.0.0.0 'umask 077; set -C; cat > ~/public_html/.env' < .env.production
+```
+
+- [ ] Install PHP dependencies on the server.
 
 ```bash
 cd ~/public_html
 php -d allow_url_fopen=1 ~/bin/composer install --no-dev --prefer-dist --no-interaction --optimize-autoloader
-php artisan key:generate --force
 ```
-
-Keep the same `APP_KEY` for every later deployment.
 
 - [ ] Check that the account owns the app and PHP-FPM can write to `storage/` and `bootstrap/cache/`.
   - R2 does not remove this requirement. Our account owned both directories and ran its own PHP-FPM pool.
@@ -46,55 +50,34 @@ Keep the same `APP_KEY` for every later deployment.
 
 ## Database names and users
 
-`$account` means the cPanel account name. For account `example`, use:
+For a **new site**, add `/.env.production` and `/.env.deploy` to the app's `.gitignore`. Run `composer install` locally.
+Use the site's cPanel SSH account with a verified host key, key-based login and [UAPI](https://api.docs.cpanel.net/cpanel/introduction) access.
 
-| Environment | Database name | Example |
-| --- | --- | --- |
-| Production | `$account_laravel_production` | `example_laravel_production` |
-| Local development | `$account_laravel_local` | `example_laravel_local` |
+Run the shared [provision-database.sh](provision-database.sh) once from the local Laravel Git root with Python 3 installed. Adjust the path to your 0x00 checkout.
 
-Create the production database on the server and the local database on your development machine.
-If cPanel adds the account prefix automatically, enter only the suffix, such as `laravel_production`, `web`, or `deploy`.
+```bash
+bash ../0x00/laravel/provision-database.sh example@0.0.0.0 2200
+```
 
-Create both production MySQL users with separate passwords. Assign each user to the production database with only these privileges:
+The script creates `example_laravel_production` and verifies these grants on that database only.
 
 | User | Purpose | Privileges |
 | --- | --- | --- |
-| `$account_web` | Web requests and queue workers | SELECT, INSERT, UPDATE, DELETE |
-| `$account_deploy` | Deployment migrations | SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, INDEX, REFERENCES |
+| `example_web` | Web requests and queue workers | SELECT, INSERT, UPDATE, DELETE |
+| `example_deploy` | Deployment migrations | SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, INDEX, REFERENCES |
 
-Grant these privileges only on the application's database. Do not select **ALL PRIVILEGES** or grant server-wide access.
+It generates a separate random 32-character password for each user with uppercase and lowercase letters, digits and symbols. It writes two private files locally (mode `600`).
 
-Use the web user in the production `.env`:
+- `.env.production` starts from `.env.example` with the web login, MySQL on `127.0.0.1:3306`, production mode, debug off and an empty `APP_KEY`. [Finish and upload it](#one-time-setup) as `.env`.
+- `.env.deploy` holds `DEPLOY_DB_USERNAME` and `DEPLOY_DB_PASSWORD`. Keep it local for future migrations.
 
-```dotenv
-DB_DATABASE=example_laravel_production
-DB_USERNAME=example_web
-DB_PASSWORD='your-web-password'
-```
+Leave the script in 0x00. Nothing needs deleting on the server. Create `example_laravel_local` separately on your development machine and use local credentials in `.env`.
 
-Use `DB_DATABASE=example_laravel_local` locally, with local credentials.
-Keep the deploy password separate from the web configuration and out of Git. Use it only for the migration process.
+**Existing site or interrupted setup?** The script refuses existing files, databases or users. After a partial failure, keep the private files and inspect cPanel. Complete only missing steps using the grants above. For an existing installation, preserve its web credentials and `APP_KEY` and use [credentials.env.example](deploy/credentials.env.example) to configure a private local `.env.deploy` if needed.
 
 Copy the [deploy helper folder](deploy/) into the app's local root alongside `deploy.sh`. Commit these helper files.
-Add `.env.deploy` to the app's `.gitignore`, then create your private local credentials file:
-
-```bash
-(umask 077; cp deploy/credentials.env.example .env.deploy)
-```
-
-Edit `.env.deploy` with the production migration user and password:
-
-```dotenv
-DEPLOY_DB_USERNAME=example_deploy
-DEPLOY_DB_PASSWORD='your-deploy-password'
-```
-
-Use dotenv quoting for special characters. Keep this file local, untracked, and readable only by you (`chmod 600 .env.deploy`).
-Run `composer install` locally so the helper can read dotenv files.
-
-The script sends migration credentials through SSH stdin. It does not upload the credentials file.
-The migration helper changes credentials only in its PHP process. Laravel's cached web configuration keeps `$account_web`.
+`deploy.sh` sends migration credentials through SSH stdin. It does not upload the credentials file.
+The migration helper changes credentials only in its PHP process. Laravel's cached web configuration keeps `example_web`.
 It requires production mode, `APP_DEBUG=false`, and the database named by `EXPECTED_DATABASE` in `deploy.sh`.
 Database URLs and separate read/write connections need an adapted helper.
 
@@ -151,7 +134,7 @@ php -d allow_url_fopen=1 -r 'if (!hash_equals(trim(file_get_contents("composer-s
 - [ ] Use the **Laravel recipe** in `deploy.sh`, including Composer, asset upload, migrations, and cache commands.
   - The generic Git push/pull script alone is not enough.
   - Keep `RESTART_QUEUE=0` until [queue workers](queue-worker-setup.md) are configured.
-- [ ] Keep `.env`, `.env.deploy`, `vendor/`, `node_modules/`, and `public/build/` ignored by Git.
+- [ ] Keep `.env`, `.env.production`, `.env.deploy`, `vendor/`, `node_modules/`, and `public/build/` ignored by Git.
 - [ ] Review local changes. The script stages and commits **all** changes, then pushes `main`.
 - [ ] Back up the production database before migrations. Run only one deployment at a time.
 - [ ] Run `bash deploy.sh`.

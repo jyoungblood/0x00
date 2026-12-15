@@ -100,34 +100,27 @@ The script also checks systemd lingering. Basic sites without background workers
 
 ## Use separate database users
 
-Use `$account_laravel_production` for the production database and `$account_laravel_local` for local development.
-`$account` means the cPanel account name: for example, `example_laravel_production` and `example_laravel_local`.
-Create the local database on your development machine.
+For a **new site**, run the shared [provision-database.sh](provision-database.sh) once from the local Laravel Git root. Use Python 3, the SSH keys and verified host key from account setup, and a cPanel account with [UAPI](https://api.docs.cpanel.net/cpanel/introduction) access. Check the [Git ignore rules](#copy-the-recipe) first. Adjust the path to your 0x00 checkout.
 
-Grant privileges only on the application's database:
+```bash
+bash ../0x00/laravel/provision-database.sh example@203.0.113.10 2200
+```
+
+This creates `example_laravel_production` and verifies the grants below on that database only. Match `expected_database` in `deploy.php` to the generated name. Create `example_laravel_local` separately for local development.
 
 | User | Privileges |
 | --- | --- |
 | `example_web` | SELECT, INSERT, UPDATE, DELETE |
 | `example_deploy` | SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, INDEX, REFERENCES |
 
-Put `example_web` and its password in the production application environment.
-Create a private local file for migration credentials:
+The script generates a separate random 32-character password for each user with uppercase and lowercase letters, digits and symbols. It creates two local files with mode `600`.
 
-```bash
-(umask 077; cp deploy/credentials.env.example .env.deploy)
-```
+- `.env.production` starts from `.env.example` with the web login, MySQL on `127.0.0.1:3306`, production mode, debug off and an empty `APP_KEY`. Finish it below.
+- `.env.deploy` contains `DEPLOY_DB_USERNAME` and `DEPLOY_DB_PASSWORD`. Keep it local for future migrations. An alternative runner can use `DEPLOY_CREDENTIALS_FILE` to select another private dotenv file.
 
-Edit `.env.deploy`:
+Leave the script in 0x00. It stays outside the release archive and leaves no script on the server.
 
-```dotenv
-DEPLOY_DB_USERNAME=example_deploy
-DEPLOY_DB_PASSWORD='your-password'
-```
-
-Use dotenv quoting for special characters. Do not upload this file.
-An alternative runner can set `DEPLOY_CREDENTIALS_FILE` to a private dotenv file.
-The recipe requires private file permissions, such as `chmod 600`.
+**Existing site or interrupted setup?** The script refuses existing files, databases or users. After a partial failure, keep the private files and inspect cPanel. Complete only missing steps using the grants above. For an existing installation, preserve its web credentials and `APP_KEY` and use [credentials.env.example](deployer/deploy/credentials.env.example) to configure a private local `.env.deploy` if needed.
 
 Deployer passes migration credentials through SSH stdin and hides the payload in deployment logs.
 The migration process overrides its database credentials in memory. The web configuration cache retains the restricted user.
@@ -136,9 +129,8 @@ This separation limits routine web privileges. It does not isolate credentials f
 
 ## Configure the production environment
 
-Create `.env.production` from the application's environment template.
-Set `APP_ENV=production`, `APP_DEBUG=false`, the HTTPS URL, database details and integration credentials.
-Use one stable production `APP_KEY`. Preserve an existing key.
+Edit the generated `.env.production` locally. Check `APP_ENV=production`, `APP_DEBUG=false`, the HTTPS URL, database details and integration credentials.
+For a new app with an empty `APP_KEY` in this file, run `php artisan key:generate --env=production --force` locally. Preserve an existing key.
 For database-backed workers, use the shared database cache for restart signals.
 
 Upload the environment once:
