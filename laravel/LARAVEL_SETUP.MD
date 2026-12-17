@@ -48,7 +48,7 @@ The first project-local run downloads the matching native binary and verifies it
 2. Set `[php] version` to the production PHP target. Preserve the project's formatting conventions and select its Laravel/test extensions. Use `[files] paths = ["."]` and exclude reference/generated directories as appropriate. Do not explicitly exclude `vendor`: Pun already skips dependency diagnostics, and a global exclusion prevents its analyser from discovering dependency symbols.
 3. Keep PHPStan/Larastan installed and preserve `composer types:check` and `phpstan.neon`. Pun's analysis is supplementary while its framework coverage is incomplete. Match its analysis paths to the existing PHPStan paths; the current projects use `preset = "phpstan/level_7"`.
 4. Review the first full `vendor/bin/pun check`. Existing analysis findings may be baselined only with the user's approval: generate `pun-baseline.toml`, set `[analyse] baseline = "pun-baseline.toml"`, and commit it. A baseline records accepted initial debt, not proven false positives. New findings must be fixed; do not automatically regenerate the baseline.
-5. Configure the Composer scripts below. Keep the project's existing tests, frontend checks and build in its release gate. Run `composer predeploy` before any deployment.
+5. Copy [security-audit.mjs](security-audit.mjs) and [security-audit.test.mjs](security-audit.test.mjs) into the application root. Commit both and add `/.security-audit.log*` to the application’s `.gitignore`. Configure the Composer scripts below. Keep the project's existing tests, frontend checks and build in its release gate. Run `composer predeploy` before any deployment.
 6. Add `shipfastlabs/pun` to the `packages` array in `boost.json`, preserving existing entries. Add `pint/core` to `config/boost.php`'s excluded guidelines. Use `.ai/guidelines/shipfastlabs/pun/core.md` to override Pun's bundled guidance: require the project-local binary, retain Larastan and Composer, review fixes locally, and require the release gate. Run `composer boost:update` and verify that `AGENTS.md` and the selected agents' `pun-development` skills are refreshed.
 
 Use these script names consistently:
@@ -57,18 +57,17 @@ Use these script names consistently:
 {
     "lint": ["pun check --fix"],
     "lint:check": ["pun check"],
-    "security:check": [
-        "@composer audit --locked --no-interaction",
-        "npm audit --package-lock-only --audit-level=low"
-    ],
+    "security:check": ["node security-audit.mjs strict"],
     "predeploy": [
         "Composer\\Config::disableProcessTimeout",
         "@composer validate --no-check-publish",
         "@composer install --no-interaction --prefer-dist",
-        "npm ci",
-        "@security:check",
+        "npm ci --no-audit",
+        "node --test security-audit.test.mjs",
+        "node security-audit.mjs deploy",
         "@ci:check",
-        "npm run build"
+        "npm run build",
+        "head -n 1 .security-audit.log"
     ]
 }
 ```
@@ -79,9 +78,11 @@ During development, run `vendor/bin/pun check --dirty` after PHP edits. Apply an
 
 ### Dependency security (required)
 
-Run `composer security:check` before releases and at least weekly for idle apps. Include development and indirect dependencies. If the Composer audit fails, the combined script stops; run `npm audit --package-lock-only --audit-level=low` separately to see frontend findings too.
+`composer predeploy` checks both lockfiles, including development and indirect dependencies. Low, moderate and high findings warn and allow deployment. High findings get a prominent warning. Critical or unrated vulnerabilities, reported malware, incomplete audits and failed checks block deployment. Abandoned packages warn. Composer policy matches also block the release.
 
-Treat an unavailable audit service as a failed check, not a clean report. Review advisories, update affected packages in a working branch, commit the lockfiles and rerun the full checks. Do not use `npm audit fix --force`, broad exclusions, or automatic production updates to bypass a failure.
+The final summary points to `.security-audit.log` in the project root. Each complete scan replaces this private, gitignored report. A failed scan leaves the last complete report in place. Run `composer security:check` weekly for strict review of both audits. It fails on any finding. Review high findings first, make targeted updates separately and rerun the checks. No command applies fixes automatically.
+
+Use Composer 2.11 and npm with audit report v2. The separate npm audit replaces the duplicate install-time scan. Run `node --test security-audit.test.mjs` for offline policy tests. Keep the same release policy in `.ai/guidelines/shipfastlabs/pun/core.md` and in generated agent instructions.
 
 The [basic deployment script](deploy.sh) and [Deployer wrapper](deployer/deploy.sh) call `composer predeploy` locally before pushing or contacting production. Prepared-release activation reruns the gate and verifies that the prepared commit matches the locally checked commit. Tests must use isolated test databases and fake external services.
 

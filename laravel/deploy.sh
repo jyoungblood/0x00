@@ -29,6 +29,7 @@ test -f deploy/migrate.php
 
 # Check and build locally before any push or production access.
 composer predeploy
+audit_summary="$(head -n 1 .security-audit.log)"
 test -s public/build/manifest.json
 # Normalize generated assets locally; rsync -a preserves these permissions.
 # macOS openrsync does not support numeric --chmod rules.
@@ -108,3 +109,4 @@ php artisan up
 REMOTE
 
 echo "Deployed $DEPLOY_COMMIT successfully."
+echo "$audit_summary"

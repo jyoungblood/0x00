@@ -9,6 +9,7 @@
 - [monitor.sh](laravel/monitor.sh)
 - [LARAVEL_GUIDELINES.MD](laravel/LARAVEL_GUIDELINES.MD)
 - [Laravel setup guidelines](laravel/LARAVEL_SETUP.MD)
+- [Release audit policy and weekly review](laravel/LARAVEL_SETUP.MD#dependency-security-required)
 
 ### ASTRO / NODE
 - [astro - ssg deploy process w/ cloudflare workers](https://github.com/jyoungblood/0x00/blob/master/deploy/astro-ssg-cloudflare.md)

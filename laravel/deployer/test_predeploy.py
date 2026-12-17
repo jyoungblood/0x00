@@ -29,6 +29,7 @@ if name == "composer" and args == ["predeploy"]:
     if status == 0:
         Path("public/build/assets").mkdir(parents=True)
         Path("public/build/manifest.json").write_text("{}")
+        Path(".security-audit.log").write_text("Security WARNING HIGH\nprivate details\n")
         Path("gate-complete").touch()
     sys.exit(status)
 if name == "git":
@@ -150,6 +151,8 @@ class DeploymentGateTests(unittest.TestCase):
             with self.subTest(mode=mode):
                 result, commands = self.run_wrapper(mode)
                 self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.splitlines()[-1], "Security WARNING HIGH")
+                self.assertNotIn("private details", result.stdout)
                 gate = commands.index(["composer", "predeploy"])
                 deploy = ["php", "vendor/bin/dep", task, "production", "--revision=" + REVISION]
                 self.assertGreater(commands.index(deploy), gate)

@@ -15,6 +15,8 @@ The first conversion from an old web directory can briefly interrupt requests. L
 
 ## Copy the recipe
 
+Copy [security-audit.mjs](security-audit.mjs) and [security-audit.test.mjs](security-audit.test.mjs) alongside the wrapper in the application root. Low, moderate and high findings warn and allow deployment. High findings get a prominent warning. Critical or unrated vulnerabilities, reported malware, incomplete audits and failed checks block deployment.
+
 **Copy the canonical [deployer/](deployer/) recipe verbatim into the Laravel project. Only modify site-specific configuration. Obtain explicit user approval before deviating from the recipe.**
 
 Use this directory as the source of truth, even when another project is available as a reference. Set host, paths, PHP, URL, database and service options in `deploy.php`. For another release branch, change the branch in `deploy.php` and the branch check, message and push target in `deploy.sh`. Keep the interactive commit, exact-revision push, local credential reader, Deployer tasks and checks intact. If the host or project tooling conflicts with the recipe, explain the conflict and ask before replacing or editing shared behavior.
@@ -50,6 +52,7 @@ The server receives a built archive. It needs neither Node nor a GitHub SSH key.
 Add these entries to `.gitignore`:
 
 ```gitignore
+/.security-audit.log*
 /.env.production
 /.env.deploy
 /public/build/
@@ -68,6 +71,9 @@ app=/absolute/path/to/project
 branch=main
 recipe=laravel/deployer
 diff -ru "$recipe/deploy" "$app/deploy"
+cmp laravel/security-audit.mjs "$app/security-audit.mjs"
+cmp laravel/security-audit.test.mjs "$app/security-audit.test.mjs"
+(cd "$app" && node --test security-audit.test.mjs && git check-ignore .security-audit.log)
 cmp "$recipe/test_predeploy.py" "$app/test_predeploy.py"
 cmp "$recipe/public.htaccess.example" "$app/public.htaccess.example"
 diff -u "$recipe/deploy.sh" "$app/deploy.sh"

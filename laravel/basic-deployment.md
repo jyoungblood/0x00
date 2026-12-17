@@ -127,7 +127,7 @@ php -d allow_url_fopen=1 -r 'if (!hash_equals(trim(file_get_contents("composer-s
 ## Deploy from your Mac
 
 - [ ] Complete the [required Pun and release-check setup](LARAVEL_SETUP.MD#pun-and-release-checks-required), including the `composer predeploy` script and isolated test environment.
-- [ ] Copy [deploy.sh](deploy.sh) and [monitor.sh](monitor.sh) into the app's local root.
+- [ ] Copy [deploy.sh](deploy.sh), [monitor.sh](monitor.sh), [security-audit.mjs](security-audit.mjs) and [security-audit.test.mjs](security-audit.test.mjs) into the app root. Ignore `/.security-audit.log*`. Low, moderate and high findings warn and allow deployment. High findings get a prominent warning. Critical or unrated vulnerabilities, reported malware, incomplete audits and failed checks block deployment.
 - [ ] Copy [deploy/](deploy/) and configure the private `.env.deploy` file as described above.
 - [ ] Set the SSH account, server, port, and paths in both scripts. The sample port is `2200`.
 - [ ] Set `EXPECTED_DATABASE` in `deploy.sh` to `$account_laravel_production`.

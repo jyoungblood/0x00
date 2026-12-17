@@ -39,6 +39,7 @@ fi
 revision="$(git rev-parse HEAD)"
 # All local checks must pass before pushing, uploading, or activating a release.
 composer predeploy
+audit_summary="$(head -n 1 .security-audit.log)"
 test -s public/build/manifest.json
 test -d public/build/assets
 if [[ -n "$(git status --porcelain)" || "$(git rev-parse HEAD)" != "$revision" ]]; then
@@ -51,7 +52,9 @@ if [[ "$deploy_task" != release:prepare ]]; then
     php deploy/read-credentials.php
 fi
 if [[ "$deploy_task" == release:activate ]]; then
-    exec php vendor/bin/dep "$deploy_task" production --revision="$revision"
+    php vendor/bin/dep "$deploy_task" production --revision="$revision"
+    echo "$audit_summary"
+    exit 0
 fi
 git push origin "$revision:refs/heads/main"
 
@@ -64,3 +67,4 @@ find "$DEPLOY_ARTIFACT_DIR/build" -type d -exec chmod 755 {} +
 find "$DEPLOY_ARTIFACT_DIR/build" -type f -exec chmod 644 {} +
 printf '%s\n' "$revision" > "$DEPLOY_ARTIFACT_DIR/REVISION"
 php vendor/bin/dep "$deploy_task" production --revision="$revision"
+echo "$audit_summary"

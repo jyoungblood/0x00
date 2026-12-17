@@ -1,1 +1,4 @@
 .DS_Store
+
+# Local security audit report and atomic write temporary files
+/laravel/.security-audit.log*

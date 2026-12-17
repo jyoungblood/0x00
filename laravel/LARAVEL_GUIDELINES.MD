@@ -24,7 +24,7 @@ This is a project convention. The Deployer recipe checks pending migrations befo
 
 - For new projects or user-ID changes, follow the [UUIDv7 user-ID setup default](LARAVEL_SETUP.MD#uuidv7-user-ids-default).
 - Use the project's pinned Pun configuration after PHP edits; review automatic fixes locally. Keep PHPStan/Larastan checks required. Follow [the required checks and security workflow](LARAVEL_SETUP.MD#pun-and-release-checks-required) for setup and releases.
-- Run the full local `composer predeploy` gate before releasing. Resolve check failures and dependency advisories before production access; scheduled GitHub automation is an optional later layer.
+- Run `composer predeploy` before every release. Low, moderate and high findings warn and allow deployment. High findings get a prominent warning. Critical or unrated vulnerabilities, reported malware, incomplete audits and failed checks block deployment. Review the gitignored `.security-audit.log` and run the strict `composer security:check` weekly. Never update dependencies automatically or bypass a failed check.
 
 - Prefer Laravel first-party solutions, then trusted community packages, then custom implementations when existing options are unsuitable or unnecessarily complex.
 - Prefer TypeScript where practical.
