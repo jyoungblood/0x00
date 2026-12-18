@@ -29,5 +29,5 @@ This is a project convention. The Deployer recipe checks pending migrations befo
 - Prefer Laravel first-party solutions, then trusted community packages, then custom implementations when existing options are unsuitable or unnecessarily complex.
 - Prefer TypeScript where practical.
 - Prefetch safe navigation links using framework-native capabilities; never prefetch state-changing actions or create excessive requests.
-- Keep permanent tests focused on meaningful regression protection. Clean up temporary tests you introduce; preserve existing regression coverage.
+- Use [Pest by default](LARAVEL_SETUP.MD#pest-default) for Laravel tests. Keep permanent tests focused on meaningful regression protection. Clean up temporary tests you introduce and preserve existing regression coverage.
 - Read product documentation and the roadmap before significant changes. Preserve existing behavior unless a change is requested; treat disabled features as intentional and retain their implementation.

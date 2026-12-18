@@ -18,6 +18,12 @@ For each project, link or park it in Flock/Herd, enable local HTTPS, and configu
 
 Use **MySQL for local development and production unless explicitly requested otherwise**. Select MySQL during scaffolding. Before migrating, set `DB_CONNECTION=mysql` in `.env` and `.env.example`, configure `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME` and `DB_PASSWORD`, and use `mysql` as the default connection fallback in `config/database.php`. Isolated tests may still use SQLite.
 
+### Pest (default)
+
+Select Pest when scaffolding a Laravel app. Keep `pestphp/pest` and `pestphp/pest-plugin-laravel` in `require-dev`. Configure feature tests in `tests/Pest.php` and keep isolated test environment settings in `phpunit.xml`.
+
+Generate tests with `php artisan make:test --pest ExampleTest`. Run the suite with `php artisan test` or a single file with `vendor/bin/pest tests/Feature/ExampleTest.php`.
+
 ### UUIDv7 user IDs (default)
 
 Use UUIDv7 as the actual `users.id`, including user URLs and content relationships. Configure this **before the first migration** on new projects. Laravel 13's built-in [`HasUuids`](https://laravel.com/docs/13.x/eloquent#uuid-and-ulid-keys) generates UUIDv7 and handles string keys/non-incrementing IDs; no extra package, `.env` setting, or auth-provider change is required.
